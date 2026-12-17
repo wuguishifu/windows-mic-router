@@ -99,6 +99,7 @@ impl Blocks {
         }
 
         let mut previous = self.apps.get(&target.exe).cloned().unwrap_or_default();
+        let already_blocked: Vec<Flow> = previous.keys().copied().collect();
         for (&flow, silent) in &silent {
             if let Entry::Vacant(entry) = previous.entry(flow) {
                 entry.insert(route_to_restore(target.route(flow)?, silent));
@@ -108,8 +109,13 @@ impl Blocks {
         self.apps.insert(target.exe.clone(), previous.clone());
         self.save()?;
 
-        for (&flow, silent) in &silent {
-            target.set_route(flow, Some(silent))?;
+        let applied = silent
+            .iter()
+            .try_for_each(|(&flow, silent)| target.set_route(flow, Some(silent)));
+        if let Err(error) = applied {
+            // Some may have been applied. Any that can't be undone either stay saved.
+            let _ = self.restore(&target, |flow| !already_blocked.contains(&flow));
+            return Err(error);
         }
         self.restore(&target, |flow| !flows.contains(&flow))?;
         Ok(target.exe)
@@ -165,8 +171,8 @@ impl Blocks {
         if !previous.is_empty() {
             self.apps.insert(target.exe.clone(), previous);
         }
-        self.save()?;
-        result
+        let saved = self.save();
+        result.and(saved)
     }
 
     fn save(&self) -> Result<(), BlockError> {
