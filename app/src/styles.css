@@ -76,11 +76,16 @@ button {
   font: inherit;
 }
 
-button:hover {
+button:disabled {
+  opacity: 0.5;
+}
+
+button:hover:enabled {
   border-color: var(--muted);
 }
 
-ul {
+ul,
+.settings {
   margin: 0;
   padding: 0;
   list-style: none;
@@ -89,7 +94,8 @@ ul {
   border-radius: 8px;
 }
 
-li + li {
+li + li,
+.settings > * + * {
   border-top: 1px solid var(--border);
 }
 
@@ -100,10 +106,28 @@ li + li {
   padding: 10px 14px;
 }
 
-.setting {
+.option {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  /* Lines up with the app's name. */
+  padding: 0 14px 10px 58px;
+  font-size: 12px;
+}
+
+.option input {
+  margin: 0;
+  accent-color: var(--accent);
+}
+
+select {
+  max-width: 50%;
+  padding: 5px 8px;
   background: var(--surface);
+  color: inherit;
   border: 1px solid var(--border);
-  border-radius: 8px;
+  border-radius: 6px;
+  font: inherit;
 }
 
 .icon {

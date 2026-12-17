@@ -23,6 +23,7 @@ const SILENT_RECORDING: &str = "Steam Streaming Microphone";
 
 const RULES_FILE: &str = "rules.json";
 const APPLIED_FILE: &str = "blocks.json";
+const SILENT_DEVICES_FILE: &str = "silent-devices.json";
 
 /// The routes an app had before it was blocked, for each flow that's blocked.
 type PreviousRoutes = BTreeMap<Flow, Option<String>>;
@@ -46,6 +47,14 @@ impl Rule {
     }
 }
 
+/// A device the user chose to send blocked audio to, instead of Steam's.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SilentDevice {
+    pub id: String,
+    /// For when it's missing, and Windows can't say.
+    pub name: String,
+}
+
 /// How an app's rule, or the end of one, is going.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct AppStatus {
@@ -66,7 +75,10 @@ pub enum BlockState {
 
 #[derive(Debug)]
 pub enum BlockError {
+    /// Steam's device for this flow is missing, and the user hasn't chosen another.
     NoSilentDevice(Flow),
+    /// The device the user chose, by name, is missing.
+    SilentDeviceMissing(String),
     Storage(PathBuf, io::Error),
     Windows(windows::core::Error),
 }
@@ -79,6 +91,12 @@ impl fmt::Display for BlockError {
                 write!(
                     f,
                     "no \"{name}\" device, which Steam installs, to send audio to"
+                )
+            }
+            Self::SilentDeviceMissing(name) => {
+                write!(
+                    f,
+                    "\"{name}\", which blocked audio goes to, isn't connected"
                 )
             }
             Self::Storage(file, error) => write!(f, "{}: {error}", file.display()),
@@ -109,6 +127,8 @@ pub struct Blocks {
     /// What Windows has blocked, by exe. It can have apps without a rule, which are waiting to be
     /// unblocked.
     applied: BTreeMap<PathBuf, PreviousRoutes>,
+    /// The devices the user chose. Steam's are used for flows without one.
+    silent_devices: BTreeMap<Flow, SilentDevice>,
     _lock: File,
 }
 
@@ -141,6 +161,7 @@ impl Blocks {
             folder: folder.to_owned(),
             rules,
             applied,
+            silent_devices: read(&folder.join(SILENT_DEVICES_FILE))?.unwrap_or_default(),
             _lock: lock,
         })
     }
@@ -163,10 +184,36 @@ impl Blocks {
         self.save_rules()
     }
 
+    /// Removes every rule. [`Self::apply`] puts it into effect.
+    pub fn remove_all_rules(&mut self) -> Result<(), BlockError> {
+        self.rules.clear();
+        self.save_rules()
+    }
+
+    /// The device the user chose to send blocked audio to, or `None` if it's Steam's.
+    pub fn silent_device(&self, flow: Flow) -> Option<&SilentDevice> {
+        self.silent_devices.get(&flow)
+    }
+
+    /// Chooses where blocked audio goes, or goes back to Steam's device. [`Self::apply`] moves
+    /// apps that are already blocked.
+    pub fn set_silent_device(
+        &mut self,
+        flow: Flow,
+        device: Option<SilentDevice>,
+    ) -> Result<(), BlockError> {
+        match device {
+            Some(device) => self.silent_devices.insert(flow, device),
+            None => self.silent_devices.remove(&flow),
+        };
+        write(&self.folder.join(SILENT_DEVICES_FILE), &self.silent_devices)
+    }
+
     /// Makes Windows match the rules as far as it can now, and says how each app stands.
     pub fn apply(&mut self) -> Result<Vec<AppStatus>, BlockError> {
         self.apply_to(&SystemAudio {
             devices: devices()?,
+            chosen: self.silent_devices.clone(),
         })
     }
 
@@ -323,6 +370,7 @@ trait Audio {
 
 struct SystemAudio {
     devices: Vec<Device>,
+    chosen: BTreeMap<Flow, SilentDevice>,
 }
 
 impl Audio for SystemAudio {
@@ -331,7 +379,8 @@ impl Audio for SystemAudio {
     }
 
     fn silent_route(&self, flow: Flow) -> Result<String, BlockError> {
-        silent_route(&self.devices, flow)
+        let device = find_silent_device(&self.devices, flow, self.chosen.get(&flow))?;
+        Ok(routes::interface_path(flow, &device.id))
     }
 
     fn route(&self, app: &RunningApp, flow: Flow) -> Result<Option<Option<String>>, BlockError> {
@@ -362,12 +411,21 @@ fn silent_device_name(flow: Flow) -> &'static str {
     }
 }
 
-fn silent_route(devices: &[Device], flow: Flow) -> Result<String, BlockError> {
-    devices
-        .iter()
-        .find(|device| device.flow == flow && device.name.contains(silent_device_name(flow)))
-        .map(|device| routes::interface_path(flow, &device.id))
-        .ok_or(BlockError::NoSilentDevice(flow))
+/// The device blocked audio goes to: the chosen one, or else Steam's.
+pub fn find_silent_device<'a>(
+    devices: &'a [Device],
+    flow: Flow,
+    chosen: Option<&SilentDevice>,
+) -> Result<&'a Device, BlockError> {
+    let mut devices = devices.iter().filter(|device| device.flow == flow);
+    match chosen {
+        Some(chosen) => devices
+            .find(|device| device.id == chosen.id)
+            .ok_or_else(|| BlockError::SilentDeviceMissing(chosen.name.clone())),
+        None => devices
+            .find(|device| device.name.contains(silent_device_name(flow)))
+            .ok_or(BlockError::NoSilentDevice(flow)),
+    }
 }
 
 /// `None` if the file doesn't exist.
@@ -650,6 +708,47 @@ mod tests {
     }
 
     #[test]
+    fn remembers_the_chosen_device() {
+        let folder = TestFolder::new();
+        let device = SilentDevice {
+            id: "id".into(),
+            name: "Virtual cable".into(),
+        };
+        let mut blocks = folder.open();
+        blocks
+            .set_silent_device(Flow::Playback, Some(device.clone()))
+            .unwrap();
+        drop(blocks);
+
+        let mut blocks = folder.open();
+        assert_eq!(blocks.silent_device(Flow::Playback), Some(&device));
+        assert_eq!(blocks.silent_device(Flow::Recording), None);
+        blocks.set_silent_device(Flow::Playback, None).unwrap();
+        drop(blocks);
+        assert_eq!(folder.open().silent_device(Flow::Playback), None);
+    }
+
+    #[test]
+    fn unblocks_every_app() {
+        let folder = TestFolder::new();
+        let other = r"C:\Games\other.exe";
+        let audio = FakeAudio::running(&[GAME, other]);
+        let mut blocks = folder.open();
+        blocks.add_rule(rule(GAME, true)).unwrap();
+        blocks.add_rule(rule(other, false)).unwrap();
+        apply(&mut blocks, &audio);
+
+        // One's closed, so it has to wait.
+        audio.running.borrow_mut().pop();
+        blocks.remove_all_rules().unwrap();
+        let statuses = blocks.apply_to(&audio).unwrap();
+        assert_eq!(statuses.len(), 1);
+        assert_eq!(statuses[0].exe, Path::new(other));
+        assert_eq!(statuses[0].state, BlockState::WaitingToUnblock);
+        assert_eq!(audio.route_of(GAME, Flow::Playback), None);
+    }
+
+    #[test]
     fn keeps_blocks_made_before_there_were_rules() {
         let folder = TestFolder::new();
         fs::create_dir_all(&folder.0).unwrap();
@@ -684,16 +783,30 @@ mod tests {
             device("Microphone (Steam Streaming Microphone)", Flow::Recording),
         ];
         assert_eq!(
-            silent_route(&devices, Flow::Playback).unwrap(),
-            routes::interface_path(Flow::Playback, &devices[1].id)
+            find_silent_device(&devices, Flow::Playback, None).unwrap(),
+            &devices[1]
         );
         assert_eq!(
-            silent_route(&devices, Flow::Recording).unwrap(),
-            routes::interface_path(Flow::Recording, &devices[2].id)
+            find_silent_device(&devices, Flow::Recording, None).unwrap(),
+            &devices[2]
         );
         assert!(matches!(
-            silent_route(&devices[..1], Flow::Playback),
+            find_silent_device(&devices[..1], Flow::Playback, None),
             Err(BlockError::NoSilentDevice(Flow::Playback))
+        ));
+
+        // One the user chose is never swapped for another, since that could be heard.
+        let chosen = SilentDevice {
+            id: devices[0].id.clone(),
+            name: devices[0].name.clone(),
+        };
+        assert_eq!(
+            find_silent_device(&devices, Flow::Playback, Some(&chosen)).unwrap(),
+            &devices[0]
+        );
+        assert!(matches!(
+            find_silent_device(&devices[1..], Flow::Playback, Some(&chosen)),
+            Err(BlockError::SilentDeviceMissing(_))
         ));
     }
 }

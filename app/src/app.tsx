@@ -1,15 +1,22 @@
 import { useEffect, useState } from 'react';
-import { AppRow } from './app-row';
-import { chooseApp, getStartWithWindows, setBlocked, setStartWithWindows } from './commands';
+import { AppRow, isBlockWanted } from './app-row';
+import {
+  chooseApp,
+  getStartWithWindows,
+  setBlocked,
+  setStartWithWindows,
+  unblockAll,
+} from './commands';
+import { SilentDeviceSettings } from './silent-device-settings';
 import { useApps } from './use-apps';
 
 export function App() {
   const { list, refresh } = useApps();
   const [error, setError] = useState<string>();
 
-  const block = async (exe: string, blocked: boolean) => {
+  const update = async (change: () => Promise<void>) => {
     try {
-      await setBlocked(exe, blocked);
+      await change();
       setError(undefined);
     } catch (error) {
       setError(String(error));
@@ -19,7 +26,7 @@ export function App() {
 
   const browse = async () => {
     const exe = await chooseApp();
-    if (exe) await block(exe, true);
+    if (exe) await update(() => setBlocked(exe, true, false));
   };
 
   const shownError = error ?? list?.error;
@@ -51,41 +58,71 @@ export function App() {
         ) : (
           <ul>
             {list?.apps.map((app) => (
-              <AppRow key={app.exe} app={app} onChange={(blocked) => block(app.exe, blocked)} />
+              <AppRow
+                key={app.exe}
+                app={app}
+                onChange={(blocked, mic) => update(() => setBlocked(app.exe, blocked, mic))}
+              />
             ))}
           </ul>
         )}
       </section>
-      <StartWithWindows onError={setError} />
+      <section aria-labelledby="settings">
+        <div className="heading">
+          <h2 id="settings">Settings</h2>
+        </div>
+        <div className="settings">
+          <StartWithWindows />
+          <SilentDeviceSettings onChange={update} />
+          <div className="row">
+            <span className="details">
+              <span className="name">Unblock all apps</span>
+              <small>Apps that are closed are unblocked when they next use audio.</small>
+            </span>
+            <button
+              type="button"
+              disabled={!list?.apps.some((app) => isBlockWanted(app))}
+              onClick={() => update(unblockAll)}
+            >
+              Unblock all
+            </button>
+          </div>
+        </div>
+      </section>
     </main>
   );
 }
 
-function StartWithWindows({ onError }: { onError: (error: string | undefined) => void }) {
+function StartWithWindows() {
   // Undefined while it's being read or changed.
   const [enabled, setEnabled] = useState<boolean>();
+  const [error, setError] = useState<string>();
 
   useEffect(() => {
-    getStartWithWindows().then(setEnabled, (error) => onError(String(error)));
-  }, [onError]);
+    getStartWithWindows().then(setEnabled, (error) => setError(String(error)));
+  }, []);
 
   const change = async (next: boolean) => {
     setEnabled(undefined);
     try {
       await setStartWithWindows(next);
-      onError(undefined);
+      setError(undefined);
     } catch (error) {
-      onError(String(error));
+      setError(String(error));
     }
     // Read back, so it shows what Windows has even if the change failed.
     setEnabled(await getStartWithWindows().catch(() => !next));
   };
 
   return (
-    <label className="row setting">
+    <label className="row">
       <span className="details">
         <span className="name">Start with Windows</span>
-        <small>Runs in the tray, and keeps apps blocked as they update.</small>
+        {error ? (
+          <small className="danger">{error}</small>
+        ) : (
+          <small>Runs in the tray, and keeps apps blocked as they update.</small>
+        )}
       </span>
       <input
         type="checkbox"

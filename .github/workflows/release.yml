@@ -80,6 +80,18 @@ jobs:
           }
           mv Cargo.toml.new Cargo.toml
 
+      - name: Setup pnpm
+        uses: pnpm/action-setup@v4
+        with:
+          package_json_file: app/package.json
+
+      - name: Setup Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: pnpm
+          cache-dependency-path: app/pnpm-lock.yaml
+
       - name: Setup Rust
         uses: dtolnay/rust-toolchain@stable
 
@@ -87,8 +99,14 @@ jobs:
         uses: Swatinem/rust-cache@v2
 
       # Not --locked: the version set above also has to go in Cargo.lock.
-      - name: Build
+      - name: Build command line
         run: cargo build --release -p mic-router-cli
+
+      - name: Build installer
+        working-directory: app
+        run: |
+          pnpm install --frozen-lockfile
+          pnpm tauri build
 
       - name: Collect binaries
         env:
@@ -100,7 +118,9 @@ jobs:
             exit 1
           fi
           mkdir -p out
-          cp target/release/mic-router.exe "out/mic-router_${VERSION}_x64.exe"
+          cp target/release/mic-router.exe "out/mic-router-cli_${VERSION}_x64.exe"
+          cp "target/release/bundle/nsis/Mic Router_${VERSION}_x64-setup.exe" \
+            "out/mic-router_${VERSION}_x64-setup.exe"
 
       - name: Upload build
         uses: actions/upload-artifact@v4

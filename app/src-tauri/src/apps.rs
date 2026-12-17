@@ -37,6 +37,8 @@ pub struct App {
     exe: PathBuf,
     name: String,
     state: State,
+    /// Whether its mic is blocked too.
+    mic: bool,
     using_audio: bool,
     /// When it last started using the microphone, in milliseconds since 1970.
     last_used_mic: Option<u64>,
@@ -108,6 +110,7 @@ fn combine(
                 exe: status.exe.clone(),
                 name: String::new(),
                 state: (&status.state).into(),
+                mic: status.mic,
                 using_audio: false,
                 last_used_mic: None,
             });
@@ -122,6 +125,7 @@ fn combine(
                 exe: exe.clone(),
                 name: String::new(),
                 state: State::NotBlocked,
+                mic: false,
                 using_audio: false,
                 last_used_mic: None,
             });
@@ -152,7 +156,7 @@ fn is_part_of_windows(exe: &Path) -> bool {
 
 /// What to call an app: its Steam folder, since games' exes are rarely named well, or else the
 /// description that its maker gave the exe, or else its file name.
-fn display_name(exe: &Path) -> String {
+pub fn display_name(exe: &Path) -> String {
     steam_folder(exe)
         .or_else(|| file_description(exe))
         .unwrap_or_else(|| {

@@ -1,17 +1,21 @@
 import { useEffect, useState } from 'react';
 import { type App, getIcon } from './commands';
 
-type Props = { app: App; onChange: (blocked: boolean) => Promise<void> };
+type Props = { app: App; onChange: (blocked: boolean, mic: boolean) => Promise<void> };
+
+export const isBlockWanted = (app: App) =>
+  !['notBlocked', 'waitingToUnblock'].includes(app.state.type);
 
 export function AppRow({ app, onChange }: Props) {
   // What was just clicked, shown until the change has been made.
-  const [pending, setPending] = useState<boolean>();
-  const wanted = !['notBlocked', 'waitingToUnblock'].includes(app.state.type);
+  const [pending, setPending] = useState<{ blocked: boolean; mic: boolean }>();
+  const wanted = isBlockWanted(app);
+  const { blocked, mic } = pending ?? { blocked: wanted, mic: wanted && app.mic };
   const { text, tone } = describe(app);
 
-  const change = async (blocked: boolean) => {
-    setPending(blocked);
-    await onChange(blocked);
+  const change = async (blocked: boolean, mic: boolean) => {
+    setPending({ blocked, mic });
+    await onChange(blocked, mic);
     setPending(undefined);
   };
 
@@ -27,11 +31,22 @@ export function AppRow({ app, onChange }: Props) {
           type="checkbox"
           role="switch"
           aria-label={`Block voice chat in ${app.name}`}
-          checked={pending ?? wanted}
+          checked={blocked}
           disabled={pending !== undefined}
-          onChange={(event) => change(event.target.checked)}
+          onChange={(event) => change(event.target.checked, false)}
         />
       </label>
+      {blocked && (
+        <label className="option">
+          <input
+            type="checkbox"
+            checked={mic}
+            disabled={pending !== undefined}
+            onChange={(event) => change(true, event.target.checked)}
+          />
+          Block its mic too, so nobody hears you
+        </label>
+      )}
     </li>
   );
 }
