@@ -21,10 +21,14 @@ It needs the virtual audio devices that Steam installs, and Windows 11.
 
 ## Development
 
-Needs Rust and the Visual Studio C++ build tools.
+Needs Rust, the Visual Studio C++ build tools, Node and pnpm. The app's UI has to be built once before Rust can compile the workspace.
 
 ```powershell
-cargo run -p mic-router-cli -- --help
+cd app
+pnpm install
+pnpm build
+pnpm tauri dev                          # run the app
+cargo run -p mic-router-cli -- --help   # run the command line
 cargo test --workspace
 ```
 

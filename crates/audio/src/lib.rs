@@ -11,7 +11,7 @@ mod sessions;
 mod watcher;
 
 pub use apps::{RunningApp, find_exe, is_called, is_same_app, running_apps};
-pub use blocks::{AppStatus, BlockError, BlockState, Blocks, Rule};
+pub use blocks::{AppStatus, BlockError, BlockState, Blocks, Rule, default_folder};
 pub use devices::{Device, Flow, Role, devices};
 pub use mic_history::{MicApp, MicUse, recent_mic_users};
 pub use process::process_path;

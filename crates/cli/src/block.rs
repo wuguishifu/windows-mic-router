@@ -1,8 +1,10 @@
 use std::error::Error;
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 use std::sync::mpsc;
 
-use mic_router_audio::{AppStatus, BlockState, Blocks, Rule, Watcher, find_exe, is_called};
+use mic_router_audio::{
+    AppStatus, BlockState, Blocks, Rule, Watcher, default_folder, find_exe, is_called,
+};
 
 pub fn block(app: &str, mic: bool) -> Result<(), Box<dyn Error>> {
     let mut blocks = Blocks::open(&folder()?)?;
@@ -65,8 +67,7 @@ pub fn watch() -> Result<(), Box<dyn Error>> {
 }
 
 fn folder() -> Result<PathBuf, Box<dyn Error>> {
-    let app_data = std::env::var_os("LOCALAPPDATA").ok_or("LOCALAPPDATA isn't set")?;
-    Ok(Path::new(&app_data).join("Windows Mic Router"))
+    Ok(default_folder().ok_or("LOCALAPPDATA isn't set")?)
 }
 
 fn ruled_exe(blocks: &Blocks, app: &str) -> Option<PathBuf> {

@@ -88,7 +88,7 @@ jobs:
 
       # Not --locked: the version set above also has to go in Cargo.lock.
       - name: Build
-        run: cargo build --release --workspace
+        run: cargo build --release -p mic-router-cli
 
       - name: Collect binaries
         env:
