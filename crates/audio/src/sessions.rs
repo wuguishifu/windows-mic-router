@@ -1,3 +1,4 @@
+use windows::Win32::Foundation::S_OK;
 use windows::Win32::Media::Audio::{
     AudioSessionStateActive, IAudioSessionControl2, IAudioSessionEnumerator, IAudioSessionManager2,
     IMMDevice,
@@ -41,12 +42,13 @@ fn device_sessions(device: &IMMDevice, flow: Flow) -> Result<Vec<Session>> {
         let enumerator = manager.GetSessionEnumerator()?;
         Ok((0..enumerator.GetCount()?)
             // An app can close partway through. That shouldn't hide the others' sessions.
-            .filter_map(|index| read_session(&enumerator, index, &device_id, flow).ok())
-            .filter(|session| session.process_id != 0)
+            .filter_map(|index| read_session(&enumerator, index, &device_id, flow).ok()?)
             .collect())
     }
 }
 
+/// `None` for Windows' system sounds.
+///
 /// # Safety
 /// `index` must be below the enumerator's count.
 unsafe fn read_session(
@@ -54,15 +56,18 @@ unsafe fn read_session(
     index: i32,
     device_id: &str,
     flow: Flow,
-) -> Result<Session> {
+) -> Result<Option<Session>> {
     // SAFETY: plain COM calls on live interfaces, with an index the caller vouches for.
     unsafe {
         let control: IAudioSessionControl2 = enumerator.GetSession(index)?.cast()?;
-        Ok(Session {
+        if control.IsSystemSoundsSession() == S_OK {
+            return Ok(None);
+        }
+        Ok(Some(Session {
             process_id: control.GetProcessId()?,
             device_id: device_id.to_owned(),
             flow,
             active: control.GetState()? == AudioSessionStateActive,
-        })
+        }))
     }
 }
