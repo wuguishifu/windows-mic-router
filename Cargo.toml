@@ -1,0 +1,17 @@
+[workspace]
+resolver = "3"
+members = ["crates/audio", "crates/cli"]
+
+[workspace.package]
+edition = "2024"
+# Releases set the real version: see .github/workflows/release.yml.
+version = "0.0.0"
+publish = false
+
+[workspace.dependencies]
+mic-router-audio = { path = "crates/audio" }
+
+[profile.release]
+codegen-units = 1
+lto = true
+strip = true

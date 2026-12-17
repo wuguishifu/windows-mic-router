@@ -1,0 +1,6 @@
+[package]
+name = "mic-router-audio"
+description = "Finds which Windows apps use voice chat audio, and reroutes it per app."
+edition.workspace = true
+version.workspace = true
+publish.workspace = true
