@@ -5,6 +5,7 @@ mod apps;
 mod blocking;
 mod startup;
 mod uninstall;
+mod updates;
 mod window;
 
 use std::sync::{Mutex, MutexGuard, PoisonError};
@@ -39,11 +40,17 @@ fn main() {
             blocking::unblock_all,
             startup::get_start_with_windows,
             startup::set_start_with_windows,
+            updates::check_for_updates,
+            updates::get_update_status,
+            updates::install_update,
+            updates::set_prereleases,
         ])
         .setup(|app| {
+            // First, since it can end the app to install an update.
+            let reopen = updates::start(app.handle())?;
             window::create_tray(app.handle())?;
             Blocking::start(app.handle())?;
-            if !startup::launched_at_startup() {
+            if reopen || !startup::launched_at_startup() {
                 window::show(app.handle());
             }
             Ok(())

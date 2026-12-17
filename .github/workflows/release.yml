@@ -41,6 +41,8 @@ jobs:
       ${{ github.event_name == 'workflow_dispatch'
       || !contains(github.event.head_commit.message, 'no-deploy') }}
     runs-on: windows-latest
+    # Has the key that installers are signed with, so installed copies can trust an update.
+    environment: release
     timeout-minutes: 60
     outputs:
       version: ${{ steps.version.outputs.version }}
@@ -102,11 +104,25 @@ jobs:
       - name: Build command line
         run: cargo build --release -p mic-router-cli
 
+      # The updater's config is only added here, so that other builds need no key, and don't update
+      # themselves.
       - name: Build installer
         working-directory: app
+        env:
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
+          PUBLIC_KEY: ${{ secrets.TAURI_SIGNING_PUBLIC_KEY }}
         run: |
+          if [ -z "$TAURI_SIGNING_PRIVATE_KEY" ] || [ -z "$PUBLIC_KEY" ]; then
+            echo "::error::the release environment needs the TAURI_SIGNING_PRIVATE_KEY and TAURI_SIGNING_PUBLIC_KEY secrets"
+            exit 1
+          fi
+          # jq ends lines with \r on Windows.
+          CONFIG=$(jq -nc --arg pubkey "$PUBLIC_KEY" \
+            '{bundle: {createUpdaterArtifacts: true}, plugins: {updater: {pubkey: $pubkey}}}' |
+            tr -d '\r')
           pnpm install --frozen-lockfile
-          pnpm tauri build
+          pnpm tauri build --config "$CONFIG"
 
       - name: Collect binaries
         env:
@@ -121,6 +137,25 @@ jobs:
           cp target/release/mic-router.exe "out/mic-router-cli_${VERSION}_x64.exe"
           cp "target/release/bundle/nsis/Mic Router_${VERSION}_x64-setup.exe" \
             "out/mic-router_${VERSION}_x64-setup.exe"
+
+      # The update endpoint finds releases by this file, which is named after the app's identifier.
+      # The notes are left out, since the app doesn't show them.
+      - name: Write update manifest
+        env:
+          TAG: ${{ steps.version.outputs.tag }}
+          VERSION: ${{ steps.version.outputs.version }}
+        run: |
+          IDENTIFIER=$(jq -r .identifier app/src-tauri/tauri.conf.json | tr -d '\r')
+          URL="https://github.com/$GITHUB_REPOSITORY/releases/download/$TAG/mic-router_${VERSION}_x64-setup.exe"
+          jq -n \
+            --arg version "$VERSION" \
+            --arg pub_date "$(date -u +%Y-%m-%dT%H:%M:%SZ)" \
+            --arg url "$URL" \
+            --rawfile signature "target/release/bundle/nsis/Mic Router_${VERSION}_x64-setup.exe.sig" \
+            '{version: $version, pub_date: $pub_date, platforms: {"windows-x86_64":
+              {url: $url, signature: ($signature | gsub("[\\r\\n]"; ""))}}}' \
+            > "out/$IDENTIFIER.update.json"
+          cat "out/$IDENTIFIER.update.json"
 
       - name: Upload build
         uses: actions/upload-artifact@v4
@@ -206,3 +241,18 @@ jobs:
             --title "$TAG" \
             --notes-file "$RUNNER_TEMP/release-notes.md" \
             "${FLAGS[@]}"
+
+      # The endpoint caches releases. If this fails, apps see the release once that expires, so it
+      # only warns.
+      - name: Refresh the update endpoint
+        continue-on-error: true
+        env:
+          TOKEN: ${{ secrets.APPS_DIRECTORY_WEB_API_TOKEN }}
+        run: |
+          if [ -z "$TOKEN" ]; then
+            echo "::warning::set the APPS_DIRECTORY_WEB_API_TOKEN secret to refresh the update endpoint after a release"
+            exit 0
+          fi
+          curl --fail-with-body --silent --show-error --retry 3 --retry-all-errors \
+            -X POST -H "Authorization: Bearer $TOKEN" \
+            https://apps.wuguishifu.dev/api/tauri/revalidate
