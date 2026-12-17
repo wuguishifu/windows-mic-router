@@ -47,7 +47,14 @@ pub fn watch() -> Result<(), Box<dyn Error>> {
     })?;
     let mut shown = None;
     for () in changes {
-        let statuses = Blocks::open(&folder)?.apply()?;
+        // Reading devices can fail while one's being unplugged. The next change tries again.
+        let statuses = match Blocks::open(&folder).and_then(|mut blocks| blocks.apply()) {
+            Ok(statuses) => statuses,
+            Err(error) => {
+                eprintln!("error: {error}");
+                continue;
+            }
+        };
         if shown.as_ref() != Some(&statuses) {
             print_all(&statuses);
             println!();

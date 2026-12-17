@@ -165,8 +165,10 @@ impl Blocks {
     }
 
     fn apply_to(&mut self, audio: &impl Audio) -> Result<Vec<AppStatus>, BlockError> {
+        let running = audio.running_apps()?;
+        self.forget_replaced(&running)?;
         let mut results: Vec<(PathBuf, Result<Progress, BlockError>)> = Vec::new();
-        for app in audio.running_apps()? {
+        for app in running {
             let flows = self
                 .rules
                 .iter()
@@ -204,6 +206,23 @@ impl Blocks {
             });
         }
         Ok(statuses)
+    }
+
+    /// Forgets old versions of apps that an update has replaced and deleted. They'll never run
+    /// again, so they'd wait to be unblocked forever. The new version isn't blocked, since Windows
+    /// keeps routes by path.
+    fn forget_replaced(&mut self, running: &[RunningApp]) -> Result<(), BlockError> {
+        let before = self.applied.len();
+        self.applied.retain(|exe, _| {
+            let replaced = running
+                .iter()
+                .any(|app| app.exe != *exe && is_same_app(&app.exe, exe));
+            !replaced || exe.exists()
+        });
+        if self.applied.len() != before {
+            self.save_applied()?;
+        }
+        Ok(())
     }
 
     /// Gets exactly `flows` of an app's voice chat blocked.
@@ -566,6 +585,26 @@ mod tests {
         *audio.running.borrow_mut() = vec![new];
         assert_eq!(apply(&mut blocks, &audio), [BlockState::Blocked]);
         assert!(audio.route_of(new, Flow::Playback).is_some());
+    }
+
+    #[test]
+    fn forgets_a_version_that_was_replaced_before_it_was_unblocked() {
+        let folder = TestFolder::new();
+        // Neither exists on disk.
+        let old = r"C:\Discord\app-1.0.1\Discord.exe";
+        let new = r"C:\Discord\app-1.0.2\Discord.exe";
+        let audio = FakeAudio::running(&[old]);
+        let mut blocks = folder.open();
+        blocks.add_rule(rule(old, false)).unwrap();
+        apply(&mut blocks, &audio);
+
+        audio.running.borrow_mut().clear();
+        blocks.remove_rule(Path::new(old)).unwrap();
+        assert_eq!(apply(&mut blocks, &audio), [BlockState::WaitingToUnblock]);
+
+        audio.running.borrow_mut().push(new);
+        assert_eq!(apply(&mut blocks, &audio), []);
+        assert_eq!(audio.route_of(new, Flow::Playback), None);
     }
 
     #[test]
