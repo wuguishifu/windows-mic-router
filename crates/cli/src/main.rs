@@ -1,5 +1,7 @@
+mod block;
 mod list;
 
+use std::error::Error;
 use std::process::ExitCode;
 
 use clap::{Parser, Subcommand};
@@ -17,11 +19,30 @@ struct Cli {
 enum Command {
     /// Show audio devices, the apps using them, and recent microphone users
     List,
+    /// Send the voice chat an app plays to a silent device. The app has to be running and using
+    /// audio
+    Block {
+        /// The app's exe name or full path, e.g. Discord.exe
+        app: String,
+        /// Block the app's voice chat microphone too, so other people can't hear you
+        #[arg(long)]
+        mic: bool,
+    },
+    /// Put an app's voice chat back where it was. The app has to be running and using audio
+    Unblock {
+        /// The app's exe name or full path, e.g. Discord.exe
+        app: String,
+    },
+    /// Show blocked apps, and whether their blocks are in place
+    Status,
 }
 
 fn main() -> ExitCode {
-    let result = match Cli::parse().command {
-        Command::List => list::run(),
+    let result: Result<(), Box<dyn Error>> = match Cli::parse().command {
+        Command::List => list::run().map_err(Into::into),
+        Command::Block { app, mic } => block::block(&app, mic),
+        Command::Unblock { app } => block::unblock(&app),
+        Command::Status => block::status(),
     };
     match result {
         Ok(()) => ExitCode::SUCCESS,
