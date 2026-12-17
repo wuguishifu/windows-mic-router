@@ -6,7 +6,15 @@ Some games open a voice chat stream whether or not anyone is talking. Windows th
 
 ## Usage
 
-There's only a command line so far. Windows can only change an app that's running and has used audio, so anything else waits until then, as long as `mic-router watch` is running. Once a block is in place, Windows remembers it when the app restarts.
+Download `mic-router_<version>_x64-setup.exe` from the [releases](https://github.com/wuguishifu/windows-mic-router/releases) and run it. It isn't signed, so Windows may warn about it first. It needs Windows 11, and a silent device to send voice chat to. By default that's one of the virtual devices that Steam installs, and Settings in the app can pick another.
+
+Turn on an app in the list to block its voice chat. Closing the window leaves Mic Router running in the tray.
+
+Windows can only change an app while it's open and has used audio. Anything else waits until then, as long as Mic Router is running. Windows then remembers the block when the app restarts, even if Mic Router isn't running. Uninstalling Mic Router unblocks apps too, and tells you if some need to be opened first.
+
+### Command line
+
+`mic-router-cli_<version>_x64.exe` in the releases does the same from a terminal, and shares its blocked apps with the app.
 
 ```powershell
 mic-router list                       # devices, apps using them, recent mic users
@@ -17,8 +25,6 @@ mic-router status                     # blocked apps
 mic-router watch                      # keep blocks in place until stopped
 ```
 
-It needs the virtual audio devices that Steam installs, and Windows 11.
-
 ## Development
 
 Needs Rust, the Visual Studio C++ build tools, Node and pnpm. The app's UI has to be built once before Rust can compile the workspace.
@@ -28,6 +34,7 @@ cd app
 pnpm install
 pnpm build
 pnpm tauri dev                          # run the app
+pnpm tauri build                        # build the installer
 cargo run -p mic-router-cli -- --help   # run the command line
 cargo test --workspace
 ```

@@ -3,7 +3,10 @@
 use std::path::PathBuf;
 use std::sync::Mutex;
 
-use mic_router_audio::{AppStatus, BlockError, Blocks, Rule, Watcher, default_folder};
+use mic_router_audio::{
+    AppStatus, BlockError, Blocks, Device, Flow, Rule, SilentDevice, Watcher, default_folder,
+    devices, find_silent_device,
+};
 use serde::Serialize;
 use tauri::{AppHandle, Emitter, Manager, State};
 use tauri_plugin_dialog::DialogExt;
@@ -63,6 +66,17 @@ impl Blocking {
         latest.statuses = result?;
         Ok(())
     }
+
+    /// Why no app can be blocked, if its playback has nowhere to go. Closed apps would otherwise
+    /// seem to only be waiting.
+    fn silent_playback_error(&self) -> Option<String> {
+        let blocks = Blocks::open(&self.folder).ok()?;
+        let chosen = blocks.silent_device(Flow::Playback);
+        let error = find_silent_device(&devices().ok()?, Flow::Playback, chosen).err()?;
+        Some(format!(
+            "Apps can't be blocked: {error}. Choose another device in Settings, below."
+        ))
+    }
 }
 
 /// Mirrored by `AppList` in app/src/commands.ts.
@@ -80,20 +94,86 @@ pub fn get_apps(blocking: State<Blocking>) -> Result<AppList, String> {
     };
     Ok(AppList {
         apps: apps::list(&statuses)?,
-        error,
+        error: error.or_else(|| blocking.silent_playback_error()),
     })
 }
 
 #[tauri::command(async)]
-pub fn set_blocked(blocking: State<Blocking>, exe: PathBuf, blocked: bool) -> Result<(), String> {
+pub fn set_blocked(
+    blocking: State<Blocking>,
+    exe: PathBuf,
+    blocked: bool,
+    mic: bool,
+) -> Result<(), String> {
     let result = blocking.update(|blocks| {
         if blocked {
-            blocks.add_rule(Rule { exe, mic: false })
+            blocks.add_rule(Rule { exe, mic })
         } else {
             blocks.remove_rule(&exe)
         }
     });
     result.map_err(|error| error.to_string())
+}
+
+#[tauri::command(async)]
+pub fn unblock_all(blocking: State<Blocking>) -> Result<(), String> {
+    blocking
+        .update(Blocks::remove_all_rules)
+        .map_err(|error| error.to_string())
+}
+
+/// Where blocked audio goes. Mirrored by `SilentDevices` in app/src/commands.ts.
+#[derive(Serialize)]
+pub struct SilentDevices {
+    playback: DeviceChoice,
+    recording: DeviceChoice,
+}
+
+#[derive(Serialize)]
+struct DeviceChoice {
+    /// `None` for Steam's device.
+    chosen: Option<SilentDevice>,
+    /// Why audio can't be sent there, if it can't.
+    error: Option<String>,
+    options: Vec<SilentDevice>,
+}
+
+#[tauri::command(async)]
+pub fn get_silent_devices(blocking: State<Blocking>) -> Result<SilentDevices, String> {
+    let blocks = Blocks::open(&blocking.folder).map_err(|error| error.to_string())?;
+    let devices = devices().map_err(|error| error.to_string())?;
+    let choice = |flow| {
+        let chosen = blocks.silent_device(flow).cloned();
+        DeviceChoice {
+            error: find_silent_device(&devices, flow, chosen.as_ref())
+                .err()
+                .map(|error| error.to_string()),
+            options: devices
+                .iter()
+                .filter(|device| device.flow == flow)
+                .map(|Device { id, name, .. }| SilentDevice {
+                    id: id.clone(),
+                    name: name.clone(),
+                })
+                .collect(),
+            chosen,
+        }
+    };
+    Ok(SilentDevices {
+        playback: choice(Flow::Playback),
+        recording: choice(Flow::Recording),
+    })
+}
+
+#[tauri::command(async)]
+pub fn set_silent_device(
+    blocking: State<Blocking>,
+    flow: Flow,
+    device: Option<SilentDevice>,
+) -> Result<(), String> {
+    blocking
+        .update(|blocks| blocks.set_silent_device(flow, device))
+        .map_err(|error| error.to_string())
 }
 
 /// Asks for an exe, and returns `None` if the user cancels.

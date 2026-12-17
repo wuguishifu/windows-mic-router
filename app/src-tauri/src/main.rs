@@ -4,6 +4,7 @@
 mod apps;
 mod blocking;
 mod startup;
+mod uninstall;
 mod window;
 
 use std::sync::{Mutex, MutexGuard, PoisonError};
@@ -18,6 +19,9 @@ fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
 }
 
 fn main() {
+    if uninstall::requested() {
+        std::process::exit(uninstall::run());
+    }
     tauri::Builder::default()
         // First, so a second copy shows this one's window and exits before doing anything else.
         .plugin(tauri_plugin_single_instance::init(|app, _args, _cwd| {
@@ -29,7 +33,10 @@ fn main() {
             blocking::choose_app,
             blocking::get_apps,
             blocking::get_icon,
+            blocking::get_silent_devices,
             blocking::set_blocked,
+            blocking::set_silent_device,
+            blocking::unblock_all,
             startup::get_start_with_windows,
             startup::set_start_with_windows,
         ])
