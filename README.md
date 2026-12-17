@@ -15,4 +15,4 @@ cargo test --workspace
 
 ## Releases
 
-Every merge to `main` publishes a prerelease with the patch version bumped. For a stable release, run the **Release** workflow by hand and choose a major, minor or patch bump. Put `no-deploy` in a PR title to skip its prerelease.
+Every merge to `main` publishes a prerelease with the patch version bumped. For a stable release, run the **Release** workflow by hand and choose a major, minor or patch bump. To skip a prerelease, put `no-deploy` in the PR title and squash merge it.
