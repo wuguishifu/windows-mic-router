@@ -1,0 +1,13 @@
+[package]
+name = "mic-router-cli"
+description = "Command line for Windows Mic Router."
+edition.workspace = true
+version.workspace = true
+publish.workspace = true
+
+[[bin]]
+name = "mic-router"
+path = "src/main.rs"
+
+[dependencies]
+clap = { version = "4", features = ["derive"] }
