@@ -3,12 +3,13 @@ use std::path::PathBuf;
 
 use mic_router_audio::{Blocks, Flow};
 
-pub fn block(app: &str, only: Option<Flow>) -> Result<(), Box<dyn Error>> {
-    let flows = only.map_or_else(|| Flow::ALL.to_vec(), |flow| vec![flow]);
-    let exe = load()?.block(app, &flows)?;
+pub fn block(app: &str, mic: bool) -> Result<(), Box<dyn Error>> {
+    // Playback is what puts Bluetooth headphones in hands-free mode, so it's enough by itself.
+    let flows: &[Flow] = if mic { &Flow::ALL } else { &[Flow::Playback] };
+    let exe = load()?.block(app, flows)?;
     println!(
         "Blocked voice chat {} for {}",
-        describe(&flows),
+        describe(flows),
         exe.display()
     );
     Ok(())
