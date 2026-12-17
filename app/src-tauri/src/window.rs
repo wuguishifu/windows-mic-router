@@ -4,6 +4,7 @@
 use tauri::menu::{Menu, MenuItem};
 use tauri::tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent};
 use tauri::{AppHandle, Manager, WebviewWindowBuilder};
+use tauri_plugin_dialog::{DialogExt, MessageDialogKind};
 
 /// The window's label in tauri.conf.json.
 const MAIN: &str = "main";
@@ -59,7 +60,20 @@ pub fn show(app: &AppHandle) {
         let Some(config) = windows.iter().find(|window| window.label == MAIN) else {
             return;
         };
-        // Fails if it was opened meanwhile, which is fine.
-        let _ = WebviewWindowBuilder::from_config(&app, config).and_then(|builder| builder.build());
+        let window =
+            WebviewWindowBuilder::from_config(&app, config).and_then(|builder| builder.build());
+        match window {
+            // It was opened meanwhile.
+            Ok(_) | Err(tauri::Error::WebviewLabelAlreadyExists(_)) => {}
+            Err(error) => {
+                app.dialog()
+                    .message(format!(
+                        "The window couldn't open, but apps are still being blocked.\n\n{error}"
+                    ))
+                    .title(&app.package_info().name)
+                    .kind(MessageDialogKind::Error)
+                    .blocking_show();
+            }
+        }
     });
 }

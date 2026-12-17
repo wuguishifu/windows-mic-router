@@ -1,42 +1,120 @@
-//! Keeps apps blocked for as long as the app runs.
+//! Keeps apps blocked for as long as the app runs, and lets the window change which are.
 
-use std::path::{Path, PathBuf};
-use std::sync::{Mutex, MutexGuard, PoisonError};
+use std::path::PathBuf;
+use std::sync::Mutex;
 
-use mic_router_audio::{AppStatus, BlockError, Blocks, Watcher, default_folder};
-use tauri::{AppHandle, Manager};
+use mic_router_audio::{AppStatus, BlockError, Blocks, Rule, Watcher, default_folder};
+use serde::Serialize;
+use tauri::{AppHandle, Emitter, Manager, State};
+use tauri_plugin_dialog::DialogExt;
+
+use crate::apps::{self, App, Icons};
+use crate::lock;
+
+/// Sent to the window when the apps may have changed.
+const APPS_CHANGED: &str = "apps-changed";
 
 pub struct Blocking {
     folder: PathBuf,
-    latest: Mutex<Result<Vec<AppStatus>, String>>,
+    latest: Mutex<Latest>,
     /// Stops when dropped.
     _watcher: Mutex<Option<Watcher>>,
+}
+
+/// How things stood after the last time rules were applied.
+#[derive(Default)]
+struct Latest {
+    statuses: Vec<AppStatus>,
+    /// Why they couldn't be applied, if they couldn't. The statuses are then from before that.
+    error: Option<String>,
 }
 
 impl Blocking {
     /// Starts watching, and adds itself to the app's state.
     pub fn start(app: &AppHandle) -> Result<(), Box<dyn std::error::Error>> {
+        app.manage(Icons::default());
         app.manage(Self {
             folder: default_folder().ok_or("LOCALAPPDATA isn't set")?,
-            latest: Mutex::new(Ok(Vec::new())),
+            latest: Mutex::default(),
             _watcher: Mutex::new(None),
         });
         let handle = app.clone();
-        let watcher = Watcher::start(move || handle.state::<Self>().apply())?;
+        let watcher = Watcher::start(move || {
+            // The error is kept for the window to show.
+            let _ = handle.state::<Self>().update(|_| Ok(()));
+            let _ = handle.emit(APPS_CHANGED, ());
+        })?;
         *lock(&app.state::<Self>()._watcher) = Some(watcher);
         Ok(())
     }
 
-    fn apply(&self) {
-        let result = apply(&self.folder).map_err(|error| error.to_string());
-        *lock(&self.latest) = result;
+    /// Makes a change to the rules, then applies them all.
+    fn update(
+        &self,
+        change: impl FnOnce(&mut Blocks) -> Result<(), BlockError>,
+    ) -> Result<(), BlockError> {
+        let result = Blocks::open(&self.folder).and_then(|mut blocks| {
+            change(&mut blocks)?;
+            let statuses = blocks.apply()?;
+            // Stored before the folder's unlocked, so an older result can't replace a newer one.
+            *lock(&self.latest) = Latest {
+                statuses,
+                error: None,
+            };
+            Ok(())
+        });
+        if let Err(error) = &result {
+            lock(&self.latest).error = Some(error.to_string());
+        }
+        result
     }
 }
 
-fn apply(folder: &Path) -> Result<Vec<AppStatus>, BlockError> {
-    Blocks::open(folder)?.apply()
+/// Mirrored by `AppList` in app/src/commands.ts.
+#[derive(Serialize)]
+pub struct AppList {
+    apps: Vec<App>,
+    error: Option<String>,
 }
 
-fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
-    mutex.lock().unwrap_or_else(PoisonError::into_inner)
+#[tauri::command(async)]
+pub fn get_apps(blocking: State<Blocking>) -> Result<AppList, String> {
+    let (statuses, error) = {
+        let latest = lock(&blocking.latest);
+        (latest.statuses.clone(), latest.error.clone())
+    };
+    Ok(AppList {
+        apps: apps::list(&statuses)?,
+        error,
+    })
+}
+
+#[tauri::command(async)]
+pub fn set_blocked(blocking: State<Blocking>, exe: PathBuf, blocked: bool) -> Result<(), String> {
+    let result = blocking.update(|blocks| {
+        if blocked {
+            blocks.add_rule(Rule { exe, mic: false })
+        } else {
+            blocks.remove_rule(&exe)
+        }
+    });
+    result.map_err(|error| error.to_string())
+}
+
+/// Asks for an exe, and returns `None` if the user cancels.
+#[tauri::command(async)]
+pub fn choose_app(app: AppHandle, window: tauri::WebviewWindow) -> Option<PathBuf> {
+    app.dialog()
+        .file()
+        .set_parent(&window)
+        .set_title("Choose an app to block")
+        .add_filter("Apps", &["exe"])
+        .blocking_pick_file()
+        .and_then(|file| file.into_path().ok())
+}
+
+/// The exe's icon, as a data URL.
+#[tauri::command(async)]
+pub fn get_icon(icons: State<Icons>, exe: PathBuf) -> Option<String> {
+    icons.get(exe)
 }

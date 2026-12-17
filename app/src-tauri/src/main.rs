@@ -1,13 +1,21 @@
 // No console window in release builds.
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
+mod apps;
 mod blocking;
 mod startup;
 mod window;
 
+use std::sync::{Mutex, MutexGuard, PoisonError};
+
 use tauri::RunEvent;
 
 use blocking::Blocking;
+
+/// Locks a mutex, even if another thread panicked while it had it.
+fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
+    mutex.lock().unwrap_or_else(PoisonError::into_inner)
+}
 
 fn main() {
     tauri::Builder::default()
@@ -16,7 +24,12 @@ fn main() {
             window::show(app);
         }))
         .plugin(startup::plugin())
+        .plugin(tauri_plugin_dialog::init())
         .invoke_handler(tauri::generate_handler![
+            blocking::choose_app,
+            blocking::get_apps,
+            blocking::get_icon,
+            blocking::set_blocked,
             startup::get_start_with_windows,
             startup::set_start_with_windows,
         ])
