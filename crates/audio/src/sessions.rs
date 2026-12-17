@@ -1,5 +1,6 @@
 use windows::Win32::Media::Audio::{
-    AudioSessionStateActive, IAudioSessionControl2, IAudioSessionManager2, IMMDevice,
+    AudioSessionStateActive, IAudioSessionControl2, IAudioSessionEnumerator, IAudioSessionManager2,
+    IMMDevice,
 };
 use windows::Win32::System::Com::CLSCTX_ALL;
 use windows::core::{Interface, Result};
@@ -34,24 +35,34 @@ pub fn sessions() -> Result<Vec<Session>> {
 
 fn device_sessions(device: &IMMDevice, flow: Flow) -> Result<Vec<Session>> {
     let device_id = device_id(device)?;
-    let mut sessions = Vec::new();
     // SAFETY: plain COM calls on live interfaces, with indexes below the enumerator's count.
     unsafe {
         let manager: IAudioSessionManager2 = device.Activate(CLSCTX_ALL, None)?;
         let enumerator = manager.GetSessionEnumerator()?;
-        for index in 0..enumerator.GetCount()? {
-            let control: IAudioSessionControl2 = enumerator.GetSession(index)?.cast()?;
-            let process_id = control.GetProcessId()?;
-            if process_id == 0 {
-                continue;
-            }
-            sessions.push(Session {
-                process_id,
-                device_id: device_id.clone(),
-                flow,
-                active: control.GetState()? == AudioSessionStateActive,
-            });
-        }
+        Ok((0..enumerator.GetCount()?)
+            // An app can close partway through. That shouldn't hide the others' sessions.
+            .filter_map(|index| read_session(&enumerator, index, &device_id, flow).ok())
+            .filter(|session| session.process_id != 0)
+            .collect())
     }
-    Ok(sessions)
+}
+
+/// # Safety
+/// `index` must be below the enumerator's count.
+unsafe fn read_session(
+    enumerator: &IAudioSessionEnumerator,
+    index: i32,
+    device_id: &str,
+    flow: Flow,
+) -> Result<Session> {
+    // SAFETY: plain COM calls on live interfaces, with an index the caller vouches for.
+    unsafe {
+        let control: IAudioSessionControl2 = enumerator.GetSession(index)?.cast()?;
+        Ok(Session {
+            process_id: control.GetProcessId()?,
+            device_id: device_id.to_owned(),
+            flow,
+            active: control.GetState()? == AudioSessionStateActive,
+        })
+    }
 }
