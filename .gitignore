@@ -1,2 +1,5 @@
 /target
+/app/dist
+/app/src-tauri/gen
+node_modules
 /out

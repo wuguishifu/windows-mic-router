@@ -95,6 +95,12 @@ impl From<windows::core::Error> for BlockError {
     }
 }
 
+/// Where the app and the command line both keep their [`Blocks`].
+pub fn default_folder() -> Option<PathBuf> {
+    let app_data = std::env::var_os("LOCALAPPDATA")?;
+    Some(Path::new(&app_data).join("Windows Mic Router"))
+}
+
 /// The user's rules and what's been done about them, as saved in a folder. The folder stays
 /// locked while this is open, so the app and the command line can't overwrite each other.
 pub struct Blocks {
