@@ -19,8 +19,7 @@ struct Cli {
 enum Command {
     /// Show audio devices, the apps using them, and recent microphone users
     List,
-    /// Send the voice chat an app plays to a silent device. The app has to be running and using
-    /// audio
+    /// Send the voice chat an app plays to a silent device
     Block {
         /// The app's exe name or full path, e.g. Discord.exe
         app: String,
@@ -28,13 +27,15 @@ enum Command {
         #[arg(long)]
         mic: bool,
     },
-    /// Put an app's voice chat back where it was. The app has to be running and using audio
+    /// Put an app's voice chat back where it was
     Unblock {
         /// The app's exe name or full path, e.g. Discord.exe
         app: String,
     },
     /// Show blocked apps, and whether their blocks are in place
     Status,
+    /// Keep running, and block apps as they start using audio
+    Watch,
 }
 
 fn main() -> ExitCode {
@@ -43,6 +44,7 @@ fn main() -> ExitCode {
         Command::Block { app, mic } => block::block(&app, mic),
         Command::Unblock { app } => block::unblock(&app),
         Command::Status => block::status(),
+        Command::Watch => block::watch(),
     };
     match result {
         Ok(()) => ExitCode::SUCCESS,

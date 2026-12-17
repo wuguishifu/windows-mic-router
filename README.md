@@ -6,7 +6,7 @@ Some games open a voice chat stream whether or not anyone is talking. Windows th
 
 ## Usage
 
-There's only a command line so far. Apps have to be running and using audio when you block or unblock them. Windows remembers a block when the app restarts.
+There's only a command line so far. Windows can only change an app that's running and has used audio, so anything else waits until then, as long as `mic-router watch` is running. Once a block is in place, Windows remembers it when the app restarts.
 
 ```powershell
 mic-router list                       # devices, apps using them, recent mic users
@@ -14,6 +14,7 @@ mic-router block Discord.exe          # block the voice chat it plays, which is 
 mic-router block Discord.exe --mic    # block its mic too, so nobody hears you
 mic-router unblock Discord.exe        # put everything back
 mic-router status                     # blocked apps
+mic-router watch                      # keep blocks in place until stopped
 ```
 
 It needs the virtual audio devices that Steam installs, and Windows 11.
