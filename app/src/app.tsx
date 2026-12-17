@@ -8,10 +8,13 @@ import {
   unblockAll,
 } from './commands';
 import { SilentDeviceSettings } from './silent-device-settings';
+import { UpdateBanner, UpdateSettings } from './update-settings';
 import { useApps } from './use-apps';
+import { useUpdateStatus } from './use-update-status';
 
 export function App() {
   const { list, refresh } = useApps();
+  const updateStatus = useUpdateStatus();
   const [error, setError] = useState<string>();
 
   const update = async (change: () => Promise<void>) => {
@@ -41,6 +44,7 @@ export function App() {
           isn&rsquo;t affected.
         </p>
       </header>
+      {updateStatus && <UpdateBanner status={updateStatus} />}
       {shownError && (
         <p className="error" role="alert">
           {shownError}
@@ -87,6 +91,7 @@ export function App() {
               Unblock all
             </button>
           </div>
+          {updateStatus && <UpdateSettings status={updateStatus} onChange={update} />}
         </div>
       </section>
     </main>

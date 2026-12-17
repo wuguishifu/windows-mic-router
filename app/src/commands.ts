@@ -62,3 +62,35 @@ export const onAppsChanged = (callback: () => void) => {
 export const getStartWithWindows = () => invoke<boolean>('get_start_with_windows');
 export const setStartWithWindows = (enabled: boolean) =>
   invoke<void>('set_start_with_windows', { enabled });
+
+// Mirrors app/src-tauri/src/updates.rs.
+export type UpdateStatus = {
+  currentVersion: string;
+  prereleases: boolean;
+  progress: UpdateProgress;
+};
+
+export type UpdateProgress =
+  | { type: 'off' }
+  | { type: 'notChecked' }
+  | { type: 'checking' }
+  | { type: 'upToDate' }
+  | { type: 'downloading'; version: string; percent: number | null }
+  | { type: 'ready'; version: string }
+  | { type: 'failed'; error: string };
+
+export const getUpdateStatus = () => invoke<UpdateStatus>('get_update_status');
+export const checkForUpdates = () => invoke<void>('check_for_updates');
+export const setPrereleases = (prereleases: boolean) =>
+  invoke<void>('set_prereleases', { prereleases });
+/** Closes the app if it works. The status has the error if not. */
+export const installUpdate = () => invoke<void>('install_update');
+/** Calls back with each change once it's listening, until the returned function is called. */
+export const onUpdateChanged = (
+  callback: (status: UpdateStatus) => void,
+  onListening: () => void,
+) => {
+  const unlisten = listen<UpdateStatus>('update-changed', ({ payload }) => callback(payload));
+  void unlisten.then(onListening);
+  return () => void unlisten.then((stop) => stop());
+};
