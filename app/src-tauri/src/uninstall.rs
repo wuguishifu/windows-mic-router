@@ -1,8 +1,9 @@
 //! Unblocks every app before the app is uninstalled, since Windows would keep them blocked.
 
 use std::fs;
+use std::path::Path;
 
-use mic_router_audio::{AppStatus, BlockError, Blocks, default_folder};
+use mic_router_audio::{AppStatus, BlockError, Blocks, Rule, default_folder};
 use windows::Win32::UI::WindowsAndMessaging::{
     IDCANCEL, IDTRYAGAIN, MB_CANCELTRYCONTINUE, MB_ICONWARNING, MB_SETFOREGROUND,
     MESSAGEBOX_RESULT, MessageBoxW,
@@ -30,8 +31,12 @@ pub fn requested() -> bool {
 
 /// Returns the exit code, which says whether to go on uninstalling.
 pub fn run() -> i32 {
+    let Some(folder) = default_folder().filter(|folder| folder.exists()) else {
+        return CONTINUE;
+    };
+    let rules = Blocks::open(&folder).map(|blocks| blocks.rules().to_vec());
     loop {
-        let problem = match unblock_all() {
+        let problem = match unblock_all(&folder) {
             Ok(still_blocked) if still_blocked.is_empty() => return CONTINUE,
             Ok(still_blocked) => describe(&still_blocked),
             Err(error) => format!("Apps couldn't be unblocked: {error}"),
@@ -41,26 +46,38 @@ pub fn run() -> i32 {
         }
         match ask(&problem) {
             IDTRYAGAIN => {}
-            IDCANCEL => return CANCEL,
+            IDCANCEL => {
+                if let Ok(rules) = rules {
+                    // Nothing's left to ask if this fails, and the app shows what's blocked.
+                    let _ = block_again(&folder, rules);
+                }
+                return CANCEL;
+            }
             _ => return CONTINUE,
         }
     }
 }
 
 /// Unblocks what it can, and returns the rest. Once there's none, the saved files go too.
-fn unblock_all() -> Result<Vec<AppStatus>, BlockError> {
-    let Some(folder) = default_folder().filter(|folder| folder.exists()) else {
-        return Ok(Vec::new());
-    };
-    let mut blocks = Blocks::open(&folder)?;
+fn unblock_all(folder: &Path) -> Result<Vec<AppStatus>, BlockError> {
+    let mut blocks = Blocks::open(folder)?;
     blocks.remove_all_rules()?;
     let still_blocked = blocks.apply()?;
     // The files have the only record of what's still blocked, for if it's installed again.
     if still_blocked.is_empty() {
         drop(blocks);
-        let _ = fs::remove_dir_all(&folder);
+        let _ = fs::remove_dir_all(folder);
     }
     Ok(still_blocked)
+}
+
+fn block_again(folder: &Path, rules: Vec<Rule>) -> Result<(), BlockError> {
+    let mut blocks = Blocks::open(folder)?;
+    for rule in rules {
+        blocks.add_rule(rule)?;
+    }
+    blocks.apply()?;
+    Ok(())
 }
 
 fn describe(still_blocked: &[AppStatus]) -> String {

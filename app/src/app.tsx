@@ -72,7 +72,7 @@ export function App() {
           <h2 id="settings">Settings</h2>
         </div>
         <div className="settings">
-          <StartWithWindows onError={setError} />
+          <StartWithWindows />
           <SilentDeviceSettings onChange={update} />
           <div className="row">
             <span className="details">
@@ -93,21 +93,22 @@ export function App() {
   );
 }
 
-function StartWithWindows({ onError }: { onError: (error: string | undefined) => void }) {
+function StartWithWindows() {
   // Undefined while it's being read or changed.
   const [enabled, setEnabled] = useState<boolean>();
+  const [error, setError] = useState<string>();
 
   useEffect(() => {
-    getStartWithWindows().then(setEnabled, (error) => onError(String(error)));
-  }, [onError]);
+    getStartWithWindows().then(setEnabled, (error) => setError(String(error)));
+  }, []);
 
   const change = async (next: boolean) => {
     setEnabled(undefined);
     try {
       await setStartWithWindows(next);
-      onError(undefined);
+      setError(undefined);
     } catch (error) {
-      onError(String(error));
+      setError(String(error));
     }
     // Read back, so it shows what Windows has even if the change failed.
     setEnabled(await getStartWithWindows().catch(() => !next));
@@ -117,7 +118,11 @@ function StartWithWindows({ onError }: { onError: (error: string | undefined) =>
     <label className="row">
       <span className="details">
         <span className="name">Start with Windows</span>
-        <small>Runs in the tray, and keeps apps blocked as they update.</small>
+        {error ? (
+          <small className="danger">{error}</small>
+        ) : (
+          <small>Runs in the tray, and keeps apps blocked as they update.</small>
+        )}
       </span>
       <input
         type="checkbox"
