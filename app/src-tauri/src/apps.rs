@@ -100,16 +100,19 @@ fn combine(
         })
         .collect();
 
-    let mut apps: Vec<App> = statuses
-        .iter()
-        .map(|status| App {
-            exe: status.exe.clone(),
-            name: String::new(),
-            state: (&status.state).into(),
-            using_audio: false,
-            last_used_mic: None,
-        })
-        .collect();
+    let mut apps: Vec<App> = Vec::new();
+    for status in statuses {
+        // Several versions of an app can be waiting to be unblocked.
+        if !apps.iter().any(|app| is_same_app(&app.exe, &status.exe)) {
+            apps.push(App {
+                exe: status.exe.clone(),
+                name: String::new(),
+                state: (&status.state).into(),
+                using_audio: false,
+                last_used_mic: None,
+            });
+        }
+    }
     let others = running
         .clone()
         .chain(mic_uses.iter().map(|(exe, _)| *exe).filter(|e| exists(e)));
@@ -352,11 +355,15 @@ mod tests {
 
     #[test]
     fn lists_each_app_once() {
-        let statuses = [AppStatus {
-            exe: r"C:\Discord\app-1.0.1\Discord.exe".into(),
+        let status = |exe: &str| AppStatus {
+            exe: exe.into(),
             mic: false,
-            state: BlockState::Blocked,
-        }];
+            state: BlockState::WaitingToUnblock,
+        };
+        let statuses = [
+            status(r"C:\Discord\app-1.0.1\Discord.exe"),
+            status(r"C:\Discord\app-1.0.2\Discord.exe"),
+        ];
         let running = [RunningApp {
             exe: r"C:\Discord\app-1.0.2\Discord.exe".into(),
             process_ids: vec![1],
@@ -377,7 +384,7 @@ mod tests {
             exes,
             [r"C:\Discord\app-1.0.1\Discord.exe", r"C:\Games\game.exe"]
         );
-        assert_eq!(apps[0].state, State::Blocked);
+        assert_eq!(apps[0].state, State::WaitingToUnblock);
         assert!(apps[0].using_audio);
         assert_eq!(apps[0].last_used_mic, Some(20_000));
         assert_eq!(apps[1].state, State::NotBlocked);

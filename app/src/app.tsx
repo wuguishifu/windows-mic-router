@@ -78,7 +78,7 @@ function StartWithWindows({ onError }: { onError: (error: string | undefined) =>
       onError(String(error));
     }
     // Read back, so it shows what Windows has even if the change failed.
-    await getStartWithWindows().then(setEnabled, (error) => onError(String(error)));
+    setEnabled(await getStartWithWindows().catch(() => !next));
   };
 
   return (

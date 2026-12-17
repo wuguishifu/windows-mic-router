@@ -53,20 +53,15 @@ impl Blocking {
         &self,
         change: impl FnOnce(&mut Blocks) -> Result<(), BlockError>,
     ) -> Result<(), BlockError> {
+        // Held throughout, so an older result can't replace a newer one.
+        let mut latest = lock(&self.latest);
         let result = Blocks::open(&self.folder).and_then(|mut blocks| {
             change(&mut blocks)?;
-            let statuses = blocks.apply()?;
-            // Stored before the folder's unlocked, so an older result can't replace a newer one.
-            *lock(&self.latest) = Latest {
-                statuses,
-                error: None,
-            };
-            Ok(())
+            blocks.apply()
         });
-        if let Err(error) = &result {
-            lock(&self.latest).error = Some(error.to_string());
-        }
-        result
+        latest.error = result.as_ref().err().map(BlockError::to_string);
+        latest.statuses = result?;
+        Ok(())
     }
 }
 
